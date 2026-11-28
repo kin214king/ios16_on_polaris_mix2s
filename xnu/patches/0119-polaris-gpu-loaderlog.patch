@@ -1,0 +1,17 @@
+diff --git a/bsd/dev/mi8_adreno_support.c b/bsd/dev/mi8_adreno_support.c
+--- a/bsd/dev/mi8_adreno_support.c
++++ b/bsd/dev/mi8_adreno_support.c
+@@ -24,6 +24,13 @@
+ 
+ /* the platform expert's mapping call, as mi8_adreno.c declares it too */
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++
++/* their loader console: one character at a time, through the kernel's console */
++void
++loader_log_putc(char c)
++{
++	printf("%c", c);
++}
+ 
+ /* their console log */
+ void
