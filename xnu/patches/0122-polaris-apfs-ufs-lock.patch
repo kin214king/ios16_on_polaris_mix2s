@@ -1,0 +1,66 @@
+diff --git a/bsd/dev/sweet_ufs.c b/bsd/dev/sweet_ufs.c
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -867,8 +867,10 @@
+ 	uint64_t block_count;
+ 	int error;
+ 
++	lck_mtx_lock(&sweet_ufs_lock);
+ 	error = ufs_find_partition(want);
+ 	if (error) {
++		lck_mtx_unlock(&sweet_ufs_lock);
+ 		return error;
+ 	}
+ 	first = su.first_block;
+@@ -876,8 +878,8 @@
+ 	su.first_block = root_first;
+ 	su.nblocks = root_blocks;
+ 	*first_out = first;
+-
+ 	error = ufs_read_blocks(first, 1);
++	lck_mtx_unlock(&sweet_ufs_lock);
+ 	if (error) {
+ 		printf("POLARIS APFS: reading block 0 of \"%s\" failed: %d\n", want, error);
+ 		return error;
+@@ -914,6 +916,7 @@
+ 	if ((off & (UFS_BLOCK - 1)) != 0 || len == 0) {
+ 		return EINVAL;
+ 	}
++	lck_mtx_lock(&sweet_ufs_lock);
+ 	while (len > 0) {
+ 		uint32_t blocks = (uint32_t)MIN(len / UFS_BLOCK, BOUNCE_SIZE / UFS_BLOCK);
+ 		size_t chunk;
+@@ -923,6 +926,7 @@
+ 		}
+ 		error = ufs_read_blocks(base + off / UFS_BLOCK, blocks);
+ 		if (error) {
++			lck_mtx_unlock(&sweet_ufs_lock);
+ 			return error;
+ 		}
+ 		chunk = (size_t)blocks * UFS_BLOCK;
+@@ -934,6 +938,7 @@
+ 		off += chunk;
+ 		len -= chunk;
+ 	}
++	lck_mtx_unlock(&sweet_ufs_lock);
+ 	return 0;
+ }
+ 
+@@ -952,14 +957,17 @@
+ 	if (!su.ready) {
+ 		return ENXIO;
+ 	}
++	lck_mtx_lock(&sweet_ufs_lock);
+ 	error = ufs_find_partition(name);
+ 	if (error) {
++		lck_mtx_unlock(&sweet_ufs_lock);
+ 		return error;
+ 	}
+ 	su_apfs_first = su.first_block;
+ 	su_apfs_blocks = su.nblocks;
+ 	su.first_block = root_first;
+ 	su.nblocks = root_blocks;
++	lck_mtx_unlock(&sweet_ufs_lock);
+ 
+ 	dev = makedev(su.bmajor, SWEET_UFS_APFS_MINOR);
+ 	if (devfs_make_node(dev, DEVFS_BLOCK, UID_ROOT, GID_OPERATOR, 0640, "apfsroot0") == NULL) {
