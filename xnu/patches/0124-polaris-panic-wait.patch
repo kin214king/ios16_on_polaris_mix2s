@@ -1,0 +1,28 @@
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -17,6 +17,8 @@
+ #include <machine/machine_routines.h>
+ #include <arm/caches_internal.h>
+ #include <kern/debug.h>
++#include <kern/clock.h>
++#include <mach/mach_time.h>
+ #include <kern/kalloc.h>
+ #include <kern/thread.h>
+ #include <sys/kernel.h>
+@@ -256,8 +258,14 @@
+ 	struct polaris_panic_arg *pa = arg;
+ 	uint32_t seconds = pa->seconds;
+ 
++	uint64_t deadline;
++
+ 	kfree_data(pa, sizeof(*pa));
+-	(void)tsleep(&polaris_panic_thread, PZERO, "polpanic", hz * (int)seconds);
++	/* osfmk's own way to wait: pe_init has no bsd headers for tsleep */
++	nanoseconds_to_absolutetime((uint64_t)seconds * NSEC_PER_SEC, &deadline);
++	deadline += mach_absolute_time();
++	assert_wait_deadline((event_t)&polaris_panic_thread, THREAD_INTERRUPTIBLE, deadline);
++	(void)thread_block(THREAD_CONTINUE_NULL);
+ 	panic("polarispanic: %u seconds of test done, rebooting as asked", seconds);
+ }
+ 
