@@ -1,0 +1,97 @@
+diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
+--- a/bsd/dev/mi8_adreno.c
++++ b/bsd/dev/mi8_adreno.c
+@@ -132,7 +132,12 @@
+ 
+ /* ---- RPMh's command database ----------------------------------------------------------------------- */
+ 
+-#define CMD_DB_PHYS             0x85fe0000UL    /* EXP-0067: where the boot loader left it on this phone */
++/*
++ * The command database: where the boot loader left it.  0x85fe0000 is dipper's; polaris
++ * finds its own at run time from the RPMh locator (mi8_cmd_db_phys()), and the value here
++ * is only what to report if that fails.
++ */
++static uint64_t cmd_db_phys = 0x85fe0000UL;
+ #define CMD_DB_SIZE             0x20000UL
+ 
+ struct cmd_db_slave {
+@@ -160,7 +165,7 @@
+ 	static vm_offset_t va;
+ 
+ 	if (va == 0) {
+-		va = (vm_offset_t)ml_io_map(CMD_DB_PHYS, CMD_DB_SIZE);
++		va = (vm_offset_t)ml_io_map(cmd_db_phys, CMD_DB_SIZE);
+ 	}
+ 	return va;
+ }
+@@ -194,7 +199,7 @@
+ 	const struct cmd_db_header *db = (const struct cmd_db_header *)cmd_db_map();
+ 
+ 	if (db->magic[0] != 0xdb || db->magic[1] != 0x30 || db->magic[2] != 0x03 || db->magic[3] != 0x0c) {
+-		printf("mi8gpu: no command database at %#lx (magic %02x %02x %02x %02x)\n", CMD_DB_PHYS, db->magic[0], db->magic[1],
++		printf("mi8gpu: no command database at %#lx (magic %02x %02x %02x %02x)\n", cmd_db_phys, db->magic[0], db->magic[1],
+ 		    db->magic[2], db->magic[3]);
+ 		return false;
+ 	}
+@@ -5277,6 +5282,13 @@
+ 	uint32_t last = 0, only = 0;
+ 	thread_t thread;
+ 
++	{
++		uint64_t found = mi8_cmd_db_phys();
++
++		if (found != 0) {
++			cmd_db_phys = found;
++		}
++	}
+ 	if (!PE_parse_boot_argn("mi8gpu", &last, sizeof(last)) || last == 0) {
+ 		if (PE_parse_boot_argn("gpu", &only, sizeof(only)) && only) {
+ 			mi8_gpu_start_by_itself();
+diff --git a/bsd/dev/mi8_adreno_support.c b/bsd/dev/mi8_adreno_support.c
+--- a/bsd/dev/mi8_adreno_support.c
++++ b/bsd/dev/mi8_adreno_support.c
+@@ -24,6 +24,33 @@
+ 
+ /* the platform expert's mapping call, as mi8_adreno.c declares it too */
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++
++/*
++ * Where this phone's boot loader left the RPMh command database.  The locator at
++ * 0x0c3f000c holds { physical address, size } (the same one bsd/dev/sweet_rpmh.c reads
++ * for its regulator votes); 0 means the locator did not have one and the driver keeps
++ * its own default.
++ */
++uint64_t
++mi8_cmd_db_phys(void)
++{
++	const uint32_t locator = 0x0c3f000cu;
++	volatile uint32_t *page;
++	uint32_t pa, size;
++
++	page = (volatile uint32_t *)ml_io_map(locator & ~0xfffu, 0x1000);
++	if (page == NULL) {
++		return 0;
++	}
++	pa = page[(locator & 0xfffu) / 4];
++	size = page[(locator & 0xfffu) / 4 + 1];
++	if (pa < 0x80000000u || (pa & 3u) || size < 0x1000u || (size & 3u)) {
++		printf("POLARIS GPU: no cmd-db from the locator (pa %#x size %#x)\n", pa, size);
++		return 0;
++	}
++	printf("POLARIS GPU: cmd-db at %#x, %#x bytes (from the RPMh locator)\n", pa, size);
++	return pa;
++}
+ 
+ /* their loader console: one character at a time, through the kernel's console */
+ void
+diff --git a/bsd/sys/redwood_input.h b/bsd/sys/redwood_input.h
+--- a/bsd/sys/redwood_input.h
++++ b/bsd/sys/redwood_input.h
+@@ -37,4 +37,7 @@
+ void mi8_gpu_stop(void);
+ bool redwood_gpu_map_range(uint64_t address, uint64_t phys, uint64_t size, bool read_only);
+ 
++/* bsd/dev/mi8_adreno_support.c: the boot loader's cmd-db, 0 when it is not there */
++uint64_t mi8_cmd_db_phys(void);
++
+ #endif /* _SYS_REDWOOD_INPUT_H_ */
