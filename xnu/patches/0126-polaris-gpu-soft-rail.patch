@@ -1,0 +1,23 @@
+diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
+--- a/bsd/dev/mi8_adreno.c
++++ b/bsd/dev/mi8_adreno.c
+@@ -4676,6 +4676,19 @@
+ 	} else {
+ 		printf("mi8gpu: RSC sleep/wake did not complete; resources are retained\n");
+ 	}
++	/*
++	 * On polaris the GX slumber request times out (the GMU does not set bit 30 of
++	 * GMU2HOST_INTR_INFO within 100 ms) even though GX verifiably goes off, the CM3 is held
++	 * and the RSC answers.  mi8gpu_soft=1 carries on from that state instead of stopping.
++	 */
++	if (!rail_ok && rsc_ok && !gmu_unsafe) {
++		uint32_t soft = 0;
++
++		if (PE_parse_boot_argn("mi8gpu_soft", &soft, sizeof(soft)) && soft) {
++			printf("mi8gpu: the rail slumber did not acknowledge; mi8gpu_soft=1 carries on\n");
++			return true;
++		}
++	}
+ 	return started && rsc_ok && rail_ok;
+ }
+ 
