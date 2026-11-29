@@ -1,0 +1,15 @@
+diff --git a/bsd/dev/mi8_adreno_support.c b/bsd/dev/mi8_adreno_support.c
+--- a/bsd/dev/mi8_adreno_support.c
++++ b/bsd/dev/mi8_adreno_support.c
+@@ -44,7 +44,10 @@
+ 	}
+ 	pa = page[(locator & 0xfffu) / 4];
+ 	size = page[(locator & 0xfffu) / 4 + 1];
+-	if (pa < 0x80000000u || (pa & 3u) || size < 0x1000u || (size & 3u)) {
++	/* On polaris the locator answers 0x85fe0000 with 0xdc0 bytes, the same as dipper's
++	 * boot loader; a command database is a small table, so a few hundred bytes is its
++	 * normal size. */
++	if (pa < 0x80000000u || (pa & 3u) || size < 0x100u || (size & 3u)) {
+ 		printf("POLARIS GPU: no cmd-db from the locator (pa %#x size %#x)\n", pa, size);
+ 		return 0;
+ 	}
