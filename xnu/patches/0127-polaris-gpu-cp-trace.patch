@@ -1,7 +1,7 @@
 diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
 --- a/bsd/dev/mi8_adreno.c
 +++ b/bsd/dev/mi8_adreno.c
-@@ -2425,14 +2425,31 @@
+@@ -2425,14 +2425,32 @@
  	}
  	/* GX registers survive a slumber (EXP-0108: HWCG was still on): make sure the CP of an earlier run is halted first */
  	printf("mi8gpu: CP_SQE_CNTL was %#x, RB_RPTR %u WPTR %u; halting it before the setup\n", rd(gpu3d + 4 * 0x0808), rd(gpu3d + 4 * 0x0806), rd(gpu3d + 4 * 0x0807));
@@ -13,7 +13,8 @@ diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
 +	 */
 +	printf("mi8gpu: CP trace 0: stream %u SMR %#010x S2CR %#010x; CB%u CBAR %#010x SCTLR %#010x TTBR0 %#010x%08x; sCR0 %#010x\n",
 +	    G3D_SMR_ENTRY, rd(smmu + SMMU_SMR(G3D_SMR_ENTRY)), rd(smmu + SMMU_S2CR(G3D_SMR_ENTRY)),
-+	    G3D_CTX, rd(cb + CBAR), rd(cb + SCTLR), rd(cb + TTBR0 + 4), rd(cb + TTBR0), rd(smmu + SMMU_SCR0));
++	    G3D_CTX, rd(smmu + SMMU_CBAR(G3D_CTX)), rd(cb + CB_SCTLR), rd(cb + CB_TTBR0_HI), rd(cb + CB_TTBR0_LO),
++	    rd(smmu + SMMU_SCR0));
 +	printf("mi8gpu: CP trace 0: sqe iova %#llx ring iova %#llx memptrs %#llx (phys %#llx %#llx %#llx)\n",
 +	    (unsigned long long)g3d_regions[0].address, (unsigned long long)g3d_regions[1].address,
 +	    (unsigned long long)g3d_regions[2].address, (unsigned long long)g3d_regions[0].phys,
@@ -33,7 +34,7 @@ diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
  	/* a6xx_cp_init: CP_ME_INIT with 8 words */
  	ring[wptr++] = pkt7(CP_ME_INIT_OPCODE, 8);
  	for (uint32_t i = 0; i < 8; i++) {
-@@ -2440,15 +2457,23 @@
+@@ -2440,15 +2458,23 @@
  	}
  	to_memory(g3d_regions[1].memory, g3d_regions[1].size);
  	printf("mi8gpu: ring: %u words, first %#010x %#010x %#010x; CP_SQE_CNTL <- 1\n", wptr, ring[0], ring[1], ring[2]);
