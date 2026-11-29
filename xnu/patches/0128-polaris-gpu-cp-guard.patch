@@ -1,0 +1,58 @@
+diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
+--- a/bsd/dev/mi8_adreno.c
++++ b/bsd/dev/mi8_adreno.c
+@@ -2406,6 +2406,7 @@
+ static void screen_check(const char *when);
+ static uint32_t cp_wptr;
+ static bool cp_ok;
++static bool cp_refused;          /* the guard above stopped the CP from starting */
+ static bool mi8_keep;           /* boot-arg gpu=1: the GPU is started and kept on for the window server */
+ static uint32_t gmu_old_ao, gmu_old_h2h;   /* the GMU interrupt masks found at the start */
+ static bool gpu_nonsecure;      /* zap authenticated and the CP has switched the 3D core out of secure mode */
+@@ -2422,6 +2423,34 @@
+ 	if (!g3d_ready || gpu3d == 0) {
+ 		printf("mi8gpu: the 3D core's address space is not ready; the CP is not started\n");
+ 		return;
++	}
++	/*
++	 * polaris: before the CP is started, ask the SMMU to translate the very addresses the
++	 * CP will fetch from.  If the 3D core's stream is not mapped, a started CP would read
++	 * whatever sits at those physical addresses and run it as PM4 -- which can stall the
++	 * whole bus and take the phone down with it.  Refusing here costs only the step.
++	 */
++	{
++		static const uint32_t probe[] = { 0, 1, 2 };
++		uint64_t phys = 0;
++		bool live = true;
++
++		for (uint32_t i = 0; i < sizeof(probe) / sizeof(probe[0]); i++) {
++			enum smmu_translation t = smmu_translate_in(G3D_CTX, g3d_regions[probe[i]].address, &phys);
++
++			printf("mi8gpu: CP guard: %s %#llx -> %s (phys %#llx)\n", g3d_regions[probe[i]].name,
++			    (unsigned long long)g3d_regions[probe[i]].address,
++			    t == SMMU_TRANSLATED ? "translated" : (t == SMMU_FAULT ? "FAULT" : "timeout"),
++			    (unsigned long long)phys);
++			if (t != SMMU_TRANSLATED) {
++				live = false;
++			}
++		}
++		if (!live) {
++			printf("mi8gpu: the 3D core cannot translate its own buffers; the CP is NOT started\n");
++			cp_refused = true;
++			return;
++		}
+ 	}
+ 	/* GX registers survive a slumber (EXP-0108: HWCG was still on): make sure the CP of an earlier run is halted first */
+ 	printf("mi8gpu: CP_SQE_CNTL was %#x, RB_RPTR %u WPTR %u; halting it before the setup\n", rd(gpu3d + 4 * 0x0808), rd(gpu3d + 4 * 0x0806), rd(gpu3d + 4 * 0x0807));
+@@ -4715,7 +4744,10 @@
+ 			return true;
+ 		}
+ 	}
+-	return started && rsc_ok && rail_ok;
++	if (cp_refused) {
++		printf("mi8gpu: the CP was refused by the guard; this run stops here\n");
++	}
++	return started && rsc_ok && rail_ok && !cp_refused;
+ }
+ 
+ static bool
