@@ -1,0 +1,36 @@
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -252,6 +252,22 @@
+ 	uint32_t seconds;
+ };
+ 
++/*
++ * PSCI SYSTEM_RESET (0x84000009), the same conduit bsd/dev/sweet_smp.c uses for CPU_ON.
++ * No panic and no debugger: the phone goes straight back to its boot loader, which is what
++ * an unattended test needs.  Nothing returns from this.
++ */
++static void
++polaris_reset_now(void)
++{
++	register uint64_t x0 __asm__("x0") = 0x84000009ULL;
++
++	__asm__ volatile("smc #0" : "+r"(x0) : : "x1", "x2", "x3", "memory");
++	for (;;) {
++		__asm__ volatile("wfe");
++	}
++}
++
+ static void
+ polaris_panic_thread(void *arg, __unused wait_result_t wr)
+ {
+@@ -266,7 +282,8 @@
+ 	deadline += mach_absolute_time();
+ 	assert_wait_deadline((event_t)&polaris_panic_thread, THREAD_INTERRUPTIBLE, deadline);
+ 	(void)thread_block(THREAD_CONTINUE_NULL);
+-	panic("polarispanic: %u seconds of test done, rebooting as asked", seconds);
++	printf("polarispanic: %u seconds of test done, resetting through PSCI\n", seconds);
++	polaris_reset_now();
+ }
+ 
+ int
