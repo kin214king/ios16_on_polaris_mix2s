@@ -1,0 +1,59 @@
+diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
+--- a/bsd/dev/mi8_adreno.c
++++ b/bsd/dev/mi8_adreno.c
+@@ -2469,6 +2469,20 @@
+ 			return;
+ 		}
+ 	}
++	/*
++	 * polaris bisect: mi8gpu_cp=N stops after stage N of the CP bring-up, so a stage that
++	 * stalls the bus can be found without starting the whole thing every time.
++	 *   1  halt + SQE/ring base registers      2  + the ring written and flushed
++	 *   3  + CP_SQE_CNTL=1                     4  + the doorbell (WPTR), the full start
++	 */
++	uint32_t stage = 4;
++	(void)PE_parse_boot_argn("mi8gpu_cp", &stage, sizeof(stage));
++	if (stage < 1) {
++		printf("mi8gpu: mi8gpu_cp=0: the CP is not touched at all\n");
++		cp_refused = true;
++		return;
++	}
++	printf("mi8gpu: CP stage limit: %u\n", stage);
+ 	/* GX registers survive a slumber (EXP-0108: HWCG was still on): make sure the CP of an earlier run is halted first */
+ 	printf("mi8gpu: CP_SQE_CNTL was %#x, RB_RPTR %u WPTR %u; halting it before the setup\n", rd(gpu3d + 4 * 0x0808), rd(gpu3d + 4 * 0x0806), rd(gpu3d + 4 * 0x0807));
+ 	/*
+@@ -2497,6 +2511,11 @@
+ 	printf("mi8gpu: CP trace 2: SQE_INSTR_BASE %#010x%08x RB_BASE %#010x%08x RB_CNTL %#010x RBBM_STATUS %#010x\n",
+ 	    rd(gpu3d + 4 * 0x0831), rd(gpu3d + 4 * 0x0830), rd(gpu3d + 4 * 0x0801), rd(gpu3d + 4 * 0x0800),
+ 	    rd(gpu3d + 4 * 0x0802), rd(gpu3d + 4 * 0x0210));
++	if (stage <= 1) {
++		printf("mi8gpu: mi8gpu_cp=1: stopping before the ring is written\n");
++		cp_refused = true;
++		return;
++	}
+ 	/* a6xx_cp_init: CP_ME_INIT with 8 words */
+ 	ring[wptr++] = pkt7(CP_ME_INIT_OPCODE, 8);
+ 	for (uint32_t i = 0; i < 8; i++) {
+@@ -2504,10 +2523,21 @@
+ 	}
+ 	to_memory(g3d_regions[1].memory, g3d_regions[1].size);
+ 	printf("mi8gpu: ring: %u words, first %#010x %#010x %#010x; CP_SQE_CNTL <- 1\n", wptr, ring[0], ring[1], ring[2]);
+-	printf("mi8gpu: CP trace 3: ring written and flushed to memory; starting the SQE now\n");
++	printf("mi8gpu: CP trace 3: ring written and flushed to memory\n");
++	if (stage <= 2) {
++		printf("mi8gpu: mi8gpu_cp=2: stopping before CP_SQE_CNTL is set\n");
++		cp_refused = true;
++		return;
++	}
++	printf("mi8gpu: CP trace 3b: starting the SQE now\n");
+ 	gpu_put(0x0808, 1, "REG_A6XX_CP_SQE_CNTL");
+ 	printf("mi8gpu: CP trace 4: SQE started (SQE_CNTL %#x RBBM_STATUS %#010x)\n",
+ 	    rd(gpu3d + 4 * 0x0808), rd(gpu3d + 4 * 0x0210));
++	if (stage <= 3) {
++		printf("mi8gpu: mi8gpu_cp=3: stopping before the doorbell\n");
++		cp_refused = true;
++		return;
++	}
+ 	printf("mi8gpu: CP_RB_WPTR <- %u (a6xx_flush)\n", wptr);
+ 	wr(gpu3d + 4 * 0x0807, wptr);
+ 	__asm__ volatile ("dsb sy" ::: "memory");
