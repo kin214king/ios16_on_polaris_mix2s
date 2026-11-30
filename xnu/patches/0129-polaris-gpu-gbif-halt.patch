@@ -1,0 +1,27 @@
+diff --git a/bsd/dev/mi8_adreno.c b/bsd/dev/mi8_adreno.c
+--- a/bsd/dev/mi8_adreno.c
++++ b/bsd/dev/mi8_adreno.c
+@@ -2335,6 +2335,23 @@
+ 	 * resets the phone (EXP-0110 -> EXP-0111, EXP-0114 run 2 -> 3, U-060). After the first run the 3D core is out of
+ 	 * secure mode and keeps that across a slumber, so a core that reads SECVID_TRUST_CNTL 0 has had them set.
+ 	 */
++	/*
++	 * hw_init:1193-1207, the a630 path: the GPU's memory interface (GBIF) may still be
++	 * halted from the boot loader or from an earlier GX collapse, and every access the
++	 * core makes to memory goes through it.  A halted GBIF turns the first such access into
++	 * a bus stall -- the whole phone stops, SMC included -- which is exactly what the first
++	 * attempt at starting the CP looked like.  Clear both halts and set the VBIF/QoS
++	 * registers hw_init sets for this core before anything is asked to read memory.
++	 */
++	gpu_put(0x3c45, 0, "REG_A6XX_GBIF_HALT (clear)");
++	(void)rd(gpu3d + 4 * 0x3c45);
++	printf("mi8gpu: GBIF_HALT cleared: %#x (ack %#x)\n", rd(gpu3d + 4 * 0x3c45), rd(gpu3d + 4 * 0x3c46));
++	gpu_put(0x0016, 0, "REG_A6XX_RBBM_GBIF_HALT (clear)");
++	(void)rd(gpu3d + 4 * 0x0016);
++	printf("mi8gpu: RBBM_GBIF_HALT cleared: %#x (ack %#x)\n", rd(gpu3d + 4 * 0x0016), rd(gpu3d + 4 * 0x0017));
++	gpu_put(0x0010, 3, "REG_A6XX_RBBM_VBIF_CLIENT_QOS_CNTL");
++	gpu_put(0x302a, 9, "REG_A6XX_VBIF_GATE_OFF_WRREQ_EN (a630)");
++
+ 	secvid_done = rd(gpu3d + 4 * 0xf400) == 0;
+ 	if (secvid_done) {
+ 		printf("mi8gpu: SECVID_TRUST_CNTL is already 0: the SECVID registers have been set (set-once): not written again\n");
